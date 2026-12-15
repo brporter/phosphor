@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_latest:
+        description: Update latest from main during an approved release window
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,13 +34,19 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push Docker image
+        env:
+          PUBLISH_LATEST: ${{ github.event_name == 'push' || (github.ref == 'refs/heads/main' && inputs.publish_latest) }}
         run: |
-          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" -f deploy/Dockerfile .
+          docker build -t "$IMAGE:${{ github.sha }}" -f deploy/Dockerfile .
           docker push "$IMAGE:${{ github.sha }}"
-          docker push "$IMAGE:latest"
+          if [ "$PUBLISH_LATEST" = true ]; then
+            docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
 
   # ── Build CLI for all platforms, create GitHub Release ──
   release:
+    if: ${{ github.event_name == 'push' || (github.ref == 'refs/heads/main' && inputs.publish_latest) }}
     name: Build CLI & Release
     runs-on: ubuntu-latest
     steps:
