@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/brporter/phosphor/internal/observe"
 	"log/slog"
 	"net"
 	"sync"
@@ -124,10 +125,18 @@ func (s *Server) handleConn(ctx context.Context, nc net.Conn) {
 
 	conn, chans, reqs, err := ssh.NewServerConn(ic, s.cfg)
 	if err != nil {
+		observe.Handshakes.Add(ctx, 1, observe.Outcome("failed"))
 		s.logger.Debug("ssh handshake failed", "remote", nc.RemoteAddr(), "err", err)
 		nc.Close()
 		return
 	}
+	observe.Handshakes.Add(ctx, 1, observe.Outcome("accepted"))
+	observe.Sessions.Add(ctx, 1)
+	start := time.Now()
+	defer func() {
+		observe.Sessions.Add(context.Background(), -1)
+		observe.Duration.Record(context.Background(), time.Since(start).Seconds())
+	}()
 	machineID := conn.Permissions.Extensions["machine-id"]
 	tenantID := conn.Permissions.Extensions["tenant-id"]
 	logger := s.logger.With("machine", machineID, "remote", nc.RemoteAddr())
@@ -210,6 +219,7 @@ func (c *idleConn) touch() {
 
 func (c *idleConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
+	observe.Received.Add(context.Background(), int64(n))
 	if n > 0 {
 		c.touch()
 	}
@@ -218,6 +228,7 @@ func (c *idleConn) Read(p []byte) (int, error) {
 
 func (c *idleConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
+	observe.Sent.Add(context.Background(), int64(n))
 	if n > 0 {
 		c.touch()
 	}

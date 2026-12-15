@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"github.com/brporter/phosphor/internal/observe"
 	"io"
 	"log/slog"
 	"net"
@@ -134,12 +135,23 @@ func main() {
 		os.Exit(1)
 	}
 	registry := sshgate.NewRegistry()
+	shutdownMetrics, metricErr := observe.Start(registry.Count, db.PoolUsage)
+	if metricErr != nil {
+		logger.Warn("metric exporter unavailable")
+	}
+	if shutdownMetrics != nil {
+		defer func() {
+			flush, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			_ = shutdownMetrics(flush)
+		}()
+	}
 	gate := sshgate.NewServer(registry, db, hostKey, logger)
 	srv.SetSSHGate(registry, sshPublicAddr(baseURL, sshAddr), hostKey.PublicKey())
 
 	httpServer := &http.Server{
 		Addr:         addr,
-		Handler:      srv.Handler(),
+		Handler:      observe.HTTP(srv.Handler()),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 		IdleTimeout:  60 * time.Second,

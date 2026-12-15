@@ -1,8 +1,10 @@
 package sshgate
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"github.com/brporter/phosphor/internal/observe"
 	"net"
 	"sync"
 	"time"
@@ -40,6 +42,7 @@ func NewRegistry() *Registry {
 func (r *Registry) register(t *Tunnel) {
 	r.mu.Lock()
 	old := r.tunnels[t.MachineID]
+	observe.Registrations.Add(context.Background(), 1)
 	r.tunnels[t.MachineID] = t
 	r.mu.Unlock()
 	if old != nil && old.conn != t.conn {
@@ -97,6 +100,7 @@ func (r *Registry) Dial(machineID string) (net.Conn, error) {
 	t, ok := r.tunnels[machineID]
 	r.mu.RUnlock()
 	if !ok {
+		observe.Failures.Add(context.Background(), 1)
 		return nil, ErrNotConnected
 	}
 
@@ -110,6 +114,7 @@ func (r *Registry) Dial(machineID string) (net.Conn, error) {
 	})
 	ch, reqs, err := t.conn.OpenChannel("forwarded-tcpip", payload)
 	if err != nil {
+		observe.Failures.Add(context.Background(), 1)
 		return nil, fmt.Errorf("opening channel to %s: %w", machineID, err)
 	}
 	go ssh.DiscardRequests(reqs)
@@ -131,3 +136,6 @@ func (c *channelConn) RemoteAddr() net.Addr               { return tunnelAddr{} 
 func (c *channelConn) SetDeadline(t time.Time) error      { return nil }
 func (c *channelConn) SetReadDeadline(t time.Time) error  { return nil }
 func (c *channelConn) SetWriteDeadline(t time.Time) error { return nil }
+
+// Count returns the current number of distinct machines forwarding a tunnel.
+func (r *Registry) Count() int { r.mu.RLock(); defer r.mu.RUnlock(); return len(r.tunnels) }
