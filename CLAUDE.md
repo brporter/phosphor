@@ -59,4 +59,4 @@ Browser WASM SSH client ⇄ (WebSocket) ⇄ relay bridge ⇄ (forwarded-tcpip ov
 - **Styling**: raw CSS with custom properties, dark terminal aesthetic (green-on-black, Fira Code, scanline overlay). No CSS framework.
 - **IDs**: tenant/user/machine IDs are UUIDs (Postgres); API-key IDs are nanoid.
 - **Host prerequisites**: the target machine must run an SSH daemon (OpenSSH on Unix; OpenSSH Server enabled on Windows).
-- **Deployment**: multi-stage Docker build (node → go[+wasm] → distroless), pushed to GHCR by CI; a Docker Compose stack (Caddy + relay + Postgres + Watchtower) on a Linux VM pulls and runs it. The SSH gateway port (2222) is exposed directly; Caddy fronts only HTTP/WS. See `deploy/vm/README.md`.
+- **Deployment**: CI publishes GHCR candidates. A merged image PR in brporter/shared promotes the relay.
