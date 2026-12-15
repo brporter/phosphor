@@ -1,5 +1,12 @@
+x-log: &bounded
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "2"
+
 services:
   relay:
+    logging: *bounded
     image: ${PHOSPHOR_IMAGE:-ghcr.io/brporter/phosphor-relay:latest}
     restart: unless-stopped
     env_file: .env
@@ -29,6 +36,7 @@ services:
         aliases: [phosphor-relay]
 
   postgres:
+    logging: *bounded
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
