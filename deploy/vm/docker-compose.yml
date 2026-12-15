@@ -1,6 +1,6 @@
 services:
   relay:
-    image: ghcr.io/brporter/phosphor-relay:latest
+    image: ${PHOSPHOR_IMAGE:-ghcr.io/brporter/phosphor-relay:latest}
     restart: unless-stopped
     env_file: .env
     environment:
@@ -15,7 +15,7 @@ services:
       postgres:
         condition: service_healthy
     labels:
-      - "com.centurylinklabs.watchtower.enable=true"
+      com.centurylinklabs.watchtower.enable: "${PHOSPHOR_WATCHTOWER:-true}"
     # Raw SSH port for CLI reverse tunnels — exposed directly (Caddy fronts
     # only HTTP/WS). Open 2222 in the VM firewall / NSG.
     ports:
