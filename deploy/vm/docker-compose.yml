@@ -11,6 +11,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://shell-collector:4318/v1/metrics
       ADDR: ":8080"
       BASE_URL: "https://phosphor.betaporter.dev"
       DATABASE_URL: "postgres://phosphor:${POSTGRES_PASSWORD}@postgres:5432/phosphor?sslmode=disable"
@@ -32,6 +33,7 @@ services:
       - phosphor-etc:/etc/phosphor
     networks:
       default: {}
+      ingest: {}
       web:
         aliases: [phosphor-relay]
 
@@ -54,6 +56,9 @@ services:
       start_interval: 5s
 
 networks:
+  ingest:
+    external: true
+    name: shell-phosphor
   web:
     external: true
 

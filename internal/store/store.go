@@ -307,3 +307,9 @@ func (s *Store) RevokeAPIKey(ctx context.Context, keyID string, userID uuid.UUID
 	}
 	return nil
 }
+
+// PoolUsage returns active checkouts and the configured limit.
+func (s *Store) PoolUsage() (int32, int32) {
+	stat := s.pool.Stat()
+	return stat.AcquiredConns(), stat.MaxConns()
+}
