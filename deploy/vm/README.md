@@ -58,13 +58,19 @@ The machine must run an SSH daemon (OpenSSH; on Windows, enable OpenSSH Server).
 
 ## Operations
 
+Manual candidate builds publish the relay's SHA tag. A manual run from
+`main` can publish `latest` and the CLI release using `publish_latest`.
+Before a controlled release, set `PHOSPHOR_IMAGE` to the reviewed digest and
+`PHOSPHOR_WATCHTOWER=false`. Recreate only the relay, preserve `phosphor-etc`,
+and check the host fingerprint and tunnel reconnect before promotion.
+
 | Task | Command (from `/opt/phosphor`) |
 |---|---|
 | Status | `sudo docker compose ps` |
 | Relay logs | `sudo docker compose logs -f relay` |
 | Deploy log | `sudo docker compose logs -f watchtower` |
 | Force an update now | `sudo docker compose pull relay` then `sudo docker compose up -d relay` |
-| Roll back | edit `docker-compose.yml` to pin `phosphor-relay:<sha>`, then `sudo docker compose up -d relay` (re-pin `:latest` afterwards) |
+| Roll back | Set `PHOSPHOR_IMAGE` to the previous compatible digest, then run `sudo docker compose up -d --no-deps --wait relay` |
 | Back up the database | `sudo docker compose exec postgres pg_dump -U phosphor phosphor > backup.sql` |
 | Restart everything | `sudo docker compose restart` |
 
