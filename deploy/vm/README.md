@@ -5,7 +5,13 @@ The relay runs as a Docker Compose stack on a single Linux VM:
 - **caddy** — terminates TLS for `phosphor.betaporter.dev` (automatic Let's Encrypt) and reverse-proxies HTTP + the `/ws/*` WebSocket routes to the relay. Caddy fronts HTTP/WS **only**; the raw SSH gateway port is exposed directly (see below).
 - **relay** — the phosphor relay image, pulled from GHCR (`ghcr.io/brporter/phosphor-relay:latest`). The image is **public** (built entirely from this public repo; secrets are injected at runtime), so no registry credentials are needed. CI pushes a new `:latest` (plus a `:<sha>` tag for rollbacks) on every push to `main`. Listens on `:8080` (HTTP, behind Caddy) and `:2222` (SSH gateway, exposed directly). Persists its SSH host key on the `phosphor-etc` volume so the fingerprint is stable across redeploys.
 - **postgres** — durable state (tenants, users, machines, API keys) on the `pg-data` volume.
-- **watchtower** — polls GHCR every 5 minutes and restarts the relay when `:latest` changes. Scoped by label so it only touches the relay. Note: in-flight browser SSH sessions drop when the relay restarts; CLI tunnels auto-reconnect.
+
+CI publishes image candidates to GHCR. Copy the digest from the successful
+workflow summary into `phosphor.relay` in [shared/images.json](https://github.com/brporter/shared/blob/main/images.json).
+Merge a separate PR there to deploy. Publishing a tag leaves production unchanged.
+[Shared](https://github.com/brporter/shared) owns production Compose files, routes and rollback.
+
+Relay restarts interrupt browser sessions. Verify tunnel reconnects and the SSH host fingerprint.
 
 ## One-time setup
 
@@ -17,12 +23,7 @@ The relay runs as a Docker Compose stack on a single Linux VM:
    <https://docs.docker.com/engine/install/> for your distro (use the official
    Docker apt repo, not the distro package).
 
-3. **Create the deploy directory** and copy this directory's files there:
-
-   ```sh
-   sudo mkdir -p /opt/phosphor
-   sudo cp docker-compose.yml Caddyfile .env-template /opt/phosphor/
-   ```
+3. Render the Phosphor stack from shared into `/opt/phosphor`.
 
 4. **Fill in secrets**: `cd /opt/phosphor`, copy `.env-template` to `.env`,
    and populate `POSTGRES_PASSWORD`, the OIDC credentials, and `API_KEY_SECRET`.
@@ -60,17 +61,12 @@ The machine must run an SSH daemon (OpenSSH; on Windows, enable OpenSSH Server).
 
 Manual candidate builds publish the relay's SHA tag. A manual run from
 `main` can publish `latest` and the CLI release using `publish_latest`.
-Before a controlled release, set `PHOSPHOR_IMAGE` to the reviewed digest and
-`PHOSPHOR_WATCHTOWER=false`. Recreate only the relay, preserve `phosphor-etc`,
-and check the host fingerprint and tunnel reconnect before promotion.
 
 | Task | Command (from `/opt/phosphor`) |
 |---|---|
 | Status | `sudo docker compose ps` |
 | Relay logs | `sudo docker compose logs -f relay` |
-| Deploy log | `sudo docker compose logs -f watchtower` |
-| Force an update now | `sudo docker compose pull relay` then `sudo docker compose up -d relay` |
-| Roll back | Set `PHOSPHOR_IMAGE` to the previous compatible digest, then run `sudo docker compose up -d --no-deps --wait relay` |
+| Deploy log | `sudo journalctl -u shell-release.service` |
 | Back up the database | `sudo docker compose exec postgres pg_dump -U phosphor phosphor > backup.sql` |
 | Restart everything | `sudo docker compose restart` |
 

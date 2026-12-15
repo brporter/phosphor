@@ -1,4 +1,4 @@
-name: Build and Deploy
+name: Publish relay and CLI
 
 on:
   push:
@@ -39,6 +39,9 @@ jobs:
         run: |
           docker build -t "$IMAGE:${{ github.sha }}" -f deploy/Dockerfile .
           docker push "$IMAGE:${{ github.sha }}"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
           if [ "$PUBLISH_LATEST" = true ]; then
             docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:latest"
             docker push "$IMAGE:latest"
