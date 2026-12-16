@@ -36,6 +36,11 @@ func GenerateKeypair(passphrase string) (Keypair, error) {
 		return Keypair{}, err
 	}
 
+	return encodeKeypair(pub, priv, passphrase)
+}
+
+func encodeKeypair(pub ed25519.PublicKey, priv ed25519.PrivateKey, passphrase string) (Keypair, error) {
+	var err error
 	var block *pem.Block
 	if passphrase != "" {
 		block, err = ssh.MarshalPrivateKeyWithPassphrase(priv, keyComment, []byte(passphrase))

@@ -59,4 +59,4 @@ Browser WASM SSH client ⇄ (WebSocket) ⇄ relay bridge ⇄ (forwarded-tcpip ov
 - **Styling**: raw CSS with custom properties, dark terminal aesthetic (green-on-black, Fira Code, scanline overlay). No CSS framework.
 - **IDs**: tenant/user/machine IDs are UUIDs (Postgres); API-key IDs are nanoid.
 - **Host prerequisites**: the target machine must run an SSH daemon (OpenSSH on Unix; OpenSSH Server enabled on Windows).
-- **Deployment**: CI publishes GHCR candidates. A merged image PR in brporter/shared promotes the relay.
+- **Deployment**: CI publishes GHCR candidates.

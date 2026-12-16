@@ -22,7 +22,9 @@ import (
 	dbstore "github.com/brporter/phosphor/internal/store"
 )
 
-func main() {
+func main() { run(os.Exit) }
+
+func run(exit func(int)) {
 	godotenv.Load() // load .env if present; no error if missing
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -43,12 +45,14 @@ func main() {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
 		logger.Error("DATABASE_URL is required")
-		os.Exit(1)
+		exit(1)
+		return
 	}
 	db, err := dbstore.New(context.Background(), databaseURL)
 	if err != nil {
 		logger.Error("database setup failed", "err", err)
-		os.Exit(1)
+		exit(1)
+		return
 	}
 	defer db.Close()
 	logger.Info("connected to Postgres, migrations applied")
@@ -125,14 +129,12 @@ func main() {
 	if sshAddr == "" {
 		sshAddr = ":2222"
 	}
-	hostKeyFile := os.Getenv("SSH_HOST_KEY_FILE")
-	if hostKeyFile == "" {
-		hostKeyFile = "/etc/phosphor/ssh_host_key"
-	}
+	hostKeyFile := sshHostKeyPath()
 	hostKey, err := sshgate.LoadOrCreateHostKey(hostKeyFile)
 	if err != nil {
 		logger.Error("ssh host key setup failed", "err", err)
-		os.Exit(1)
+		exit(1)
+		return
 	}
 	registry := sshgate.NewRegistry()
 	shutdownMetrics, metricErr := observe.Start(registry.Count, db.PoolUsage)
@@ -223,6 +225,18 @@ func runDebugListener(ctx context.Context, addr, machineID string, registry *ssh
 		logger.Error("debug listener failed", "addr", addr, "err", err)
 		return
 	}
+	serveDebugConnections(ctx, ln, machineID, registry.Dial, logger)
+}
+
+func sshHostKeyPath() string {
+	if path := os.Getenv("SSH_HOST_KEY_FILE"); path != "" {
+		return path
+	}
+	return "/etc/phosphor/ssh_host_key"
+}
+
+func serveDebugConnections(ctx context.Context, ln net.Listener, machineID string, dial func(string) (net.Conn, error), logger *slog.Logger) {
+	addr := ln.Addr()
 	go func() {
 		<-ctx.Done()
 		ln.Close()
@@ -235,7 +249,7 @@ func runDebugListener(ctx context.Context, addr, machineID string, registry *ssh
 		}
 		go func() {
 			defer nc.Close()
-			tc, err := registry.Dial(machineID)
+			tc, err := dial(machineID)
 			if err != nil {
 				logger.Warn("debug dial failed", "err", err)
 				return

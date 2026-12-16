@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useSSH, type UseSSHOptions } from "./useSSH";
 
 vi.mock("../lib/wasm", () => ({
@@ -92,4 +92,73 @@ describe("useSSH", () => {
     await waitFor(() => expect(result.current.error).toBe("ssh handshake: auth failed"));
     expect(result.current.connected).toBe(false);
   });
+});
+
+it("forwards terminal events and disconnects explicitly", async () => {
+  const opts = baseOptions({ onClose: vi.fn() });
+  const { result } = renderHook(() => useSSH(opts));
+  await waitFor(() => expect(result.current.connected).toBe(true));
+  const { callbacks } = connect.mock.calls[0][0];
+  callbacks.onData(new Uint8Array([42]));
+  expect(opts.onData).toHaveBeenCalledWith(new Uint8Array([42]));
+  result.current.sendStdin("abc");
+  result.current.sendResize(20, 30);
+  expect(handle.write).toHaveBeenCalledWith("abc");
+  expect(handle.resize).toHaveBeenCalledWith(20, 30);
+  act(() => callbacks.onClose());
+  expect(opts.onClose).toHaveBeenCalledOnce();
+  act(() => result.current.disconnect());
+  expect(handle.disconnect).toHaveBeenCalledOnce();
+});
+
+it("disconnects a late handle after unmount", async () => {
+  let finish!: (value: typeof handle) => void;
+  connect.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const { unmount } = renderHook(() => useSSH(baseOptions()));
+  await waitFor(() => expect(connect).toHaveBeenCalled());
+  unmount();
+  finish(handle);
+  await waitFor(() => expect(handle.disconnect).toHaveBeenCalledOnce());
+});
+
+it("accepts or cancels prompts and remembers approved host keys", async () => {
+  const { result } = renderHook(() => useSSH(baseOptions()));
+  await waitFor(() => expect(result.current.connected).toBe(true));
+  const { callbacks } = connect.mock.calls[0][0];
+  for (const answer of ["value", null]) {
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = callbacks.onPassword();
+    });
+    const request = result.current.authRequest;
+    if (request?.kind !== "password") throw Error("missing prompt");
+    act(() => request.respond(answer));
+    if (answer) await expect(pending).resolves.toBe(answer);
+    else await expect(pending).rejects.toThrow("cancelled");
+    act(() => {
+      pending = callbacks.onKeyboardInteractive("login", "respond", ["code"]);
+    });
+    const questions = result.current.authRequest;
+    if (questions?.kind !== "keyboard-interactive") throw Error("missing challenge");
+    act(() => questions.respond(answer ? [answer] : null));
+    if (answer) await expect(pending).resolves.toEqual([answer]);
+    else await expect(pending).rejects.toThrow("cancelled");
+  }
+  let decision!: Promise<boolean>;
+  act(() => {
+    decision = callbacks.onHostKey("abc", "ed25519");
+  });
+  const key = result.current.authRequest;
+  if (key?.kind !== "hostkey") throw Error("missing verification");
+  act(() => key.respond(true));
+  await expect(decision).resolves.toBe(true);
+  await expect(callbacks.onHostKey("abc", "ed25519")).resolves.toBe(true);
+  expect(result.current.authRequest).toBeNull();
+  const { clearHostKeyPin, getHostKeyPin } = await import("../lib/keys");
+  clearHostKeyPin("m-1");
+  expect(getHostKeyPin("m-1")).toBeNull();
 });

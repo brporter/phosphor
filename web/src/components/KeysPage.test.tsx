@@ -147,3 +147,16 @@ describe("KeysPage", () => {
     expect(await screen.findByText("No keys yet.")).toBeInTheDocument();
   });
 });
+
+it("copies the public portion and dismisses the import dialog", async () => {
+  const user = userEvent.setup();
+  mockListKeys.mockResolvedValue([storedKey()]);
+  render(<KeysPage />);
+  await user.type(screen.getByPlaceholderText(/Passphrase/), "sample");
+  await user.click(await screen.findByText("[copy pubkey]"));
+  expect(await navigator.clipboard.readText()).toEqual(storedKey().authorizedKey);
+  expect(screen.getByText("[copied!]")).toBeInTheDocument();
+  await user.click(screen.getByText("[import existing key]"));
+  await user.click(screen.getByText("[cancel]"));
+  expect(screen.queryByText("[cancel]")).toBeNull();
+});

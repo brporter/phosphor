@@ -25,7 +25,7 @@ type connectOptions struct {
 
 // session wraps a live SSH session and exposes write/resize/disconnect to JS.
 type session struct {
-	client  *ssh.Client
+	client  io.Closer
 	sess    *ssh.Session
 	stdin   io.WriteCloser
 	wsConn  *wsConn
@@ -81,17 +81,11 @@ func connect(opts connectOptions) (js.Value, error) {
 		return js.Undefined(), fmt.Errorf("requesting pty: %w", err)
 	}
 
-	stdin, err := sess.StdinPipe()
-	if err != nil {
-		client.Close()
-		return js.Undefined(), err
-	}
-	stdout, err := sess.StdoutPipe()
-	if err != nil {
-		client.Close()
-		return js.Undefined(), err
-	}
-	stderr, err := sess.StderrPipe()
+	return startShell(sess, client, wsc, cb)
+}
+
+func startShell(sess *ssh.Session, client io.Closer, wsc *wsConn, cb js.Value) (js.Value, error) {
+	stdin, stdout, stderr, err := sessionPipes(sess)
 	if err != nil {
 		client.Close()
 		return js.Undefined(), err
@@ -242,4 +236,17 @@ func jsHostKeyCallback(cb js.Value) ssh.HostKeyCallback {
 		}
 		return nil
 	}
+}
+
+func sessionPipes(sess *ssh.Session) (io.WriteCloser, io.Reader, io.Reader, error) {
+	stdin, err := sess.StdinPipe()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	stdout, err := sess.StdoutPipe()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	stderr, err := sess.StderrPipe()
+	return stdin, stdout, stderr, err
 }

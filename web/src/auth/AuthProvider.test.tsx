@@ -1,4 +1,4 @@
-import { render, screen, act, waitFor } from "@testing-library/react";
+import { renderHook, render, screen, act, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useContext } from "react";
 import { AuthProvider, AuthContext } from "./AuthProvider";
@@ -76,7 +76,10 @@ describe("AuthProvider", () => {
       email: "user@example.com",
       exp: futureExp,
     });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ id_token: token, profile: { sub: "user-123", iss: "https://example.com" } }));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ id_token: token, profile: { sub: "user-123", iss: "https://example.com" } }),
+    );
 
     render(
       <AuthProvider>
@@ -99,7 +102,13 @@ describe("AuthProvider", () => {
       iss: "https://example.com",
       exp: pastExp,
     });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ id_token: token, profile: { sub: "user-expired", iss: "https://example.com" } }));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        id_token: token,
+        profile: { sub: "user-expired", iss: "https://example.com" },
+      }),
+    );
 
     render(
       <AuthProvider>
@@ -179,7 +188,13 @@ describe("AuthProvider", () => {
       iss: "https://example.com",
       exp: futureExp,
     });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ id_token: token, profile: { sub: "user-to-logout", iss: "https://example.com" } }));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        id_token: token,
+        profile: { sub: "user-to-logout", iss: "https://example.com" },
+      }),
+    );
 
     render(
       <AuthProvider>
@@ -208,7 +223,13 @@ describe("AuthProvider", () => {
       iss: "https://example.com",
       exp: futureExp,
     });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ id_token: token, profile: { sub: "token-user", iss: "https://example.com" } }));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        id_token: token,
+        profile: { sub: "token-user", iss: "https://example.com" },
+      }),
+    );
 
     render(
       <AuthProvider>
@@ -265,4 +286,25 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("user")).toHaveTextContent("polled-user");
     expect(screen.getByTestId("token")).toHaveTextContent(token);
   });
+});
+
+it("returns no token outside a provider", () => {
+  expect(renderHook(() => useContext(AuthContext)).result.current.getToken()).toBeNull();
+});
+
+it("allows retry after a rejected login and consumes a completed session", async () => {
+  const { result } = renderHook(() => useContext(AuthContext), { wrapper: AuthProvider });
+  const id_token = makeTestJwt({ sub: "example" });
+  mockFetch
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ session_id: "session" }))
+    .mockResolvedValueOnce(Response.json({ status: "complete", id_token }));
+  await act(async () => {
+    await expect(result.current.login("dev")).rejects.toThrow("403");
+  });
+  await act(() => result.current.login("dev"));
+  expect(result.current.getToken()).toEqual(id_token);
+  expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(
+    expect.objectContaining({ id_token }),
+  );
 });

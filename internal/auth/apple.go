@@ -14,7 +14,10 @@ import (
 
 // GenerateAppleClientSecret creates a signed JWT for use as Apple's client_secret.
 func GenerateAppleClientSecret(teamID, clientID, keyID string, privateKey *ecdsa.PrivateKey) (string, error) {
-	signerKey := jose.SigningKey{Algorithm: jose.ES256, Key: privateKey}
+	return signAppleSecret(teamID, clientID, keyID, jose.SigningKey{Algorithm: jose.ES256, Key: privateKey})
+}
+
+func signAppleSecret(teamID, clientID, keyID string, signerKey jose.SigningKey) (string, error) {
 	signer, err := jose.NewSigner(signerKey, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", keyID))
 	if err != nil {
 		return "", fmt.Errorf("create signer: %w", err)

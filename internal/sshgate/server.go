@@ -93,6 +93,10 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	}()
 
 	s.logger.Info("ssh gateway listening", "addr", addr)
+	return s.accept(ctx, ln)
+}
+
+func (s *Server) accept(ctx context.Context, ln net.Listener) error {
 	for {
 		nc, err := ln.Accept()
 		if err != nil {

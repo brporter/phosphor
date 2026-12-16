@@ -93,7 +93,10 @@ func jsGenerateKeypair(this js.Value, args []js.Value) any {
 	if len(args) > 0 && args[0].Type() == js.TypeString {
 		passphrase = args[0].String()
 	}
-	kp, err := sshkeys.GenerateKeypair(passphrase)
+	return keypairResult(sshkeys.GenerateKeypair(passphrase))
+}
+
+func keypairResult(kp sshkeys.Keypair, err error) js.Value {
 	if err != nil {
 		return errResult(err.Error())
 	}

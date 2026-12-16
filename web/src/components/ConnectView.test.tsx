@@ -7,18 +7,21 @@ import type { StoredKey } from "../lib/keys";
 
 const sshSpy = vi.hoisted(() => ({
   calls: [] as UseSSHOptions[],
+  write: vi.fn(),
+  escape: vi.fn(),
+  resize: vi.fn(),
 }));
 
 vi.mock("../hooks/useSSH", () => ({
   useSSH: (opts: UseSSHOptions): UseSSHResult => {
     sshSpy.calls.push(opts);
     return {
-      connected: false,
+      connected: opts.connect,
       connecting: false,
       error: null,
       authRequest: null,
       sendStdin: vi.fn(),
-      sendResize: vi.fn(),
+      sendResize: sshSpy.resize,
       disconnect: vi.fn(),
     };
   },
@@ -40,18 +43,24 @@ vi.mock("@xterm/xterm", () => ({
     rows = 24;
     open() {}
     loadAddon() {}
-    attachCustomKeyEventHandler() {}
+    attachCustomKeyEventHandler(cb: (e: Partial<KeyboardEvent>) => boolean) {
+      cb({ key: "Escape", preventDefault: sshSpy.escape });
+    }
     onData() {
       return { dispose() {} };
     }
     onResize() {
       return { dispose() {} };
     }
-    write() {}
+    write = sshSpy.write;
     dispose() {}
   },
 }));
-vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {}
+  },
+}));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class {} }));
 
 import { listKeys, saveKey } from "../lib/keys";
@@ -114,7 +123,10 @@ describe("ConnectView key selection", () => {
 
     expect(screen.queryByLabelText(/private key/i)).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText(/key \(optional/i), screen.getByRole("option", { name: INLINE_OPTION }));
+    await user.selectOptions(
+      screen.getByLabelText(/key \(optional/i),
+      screen.getByRole("option", { name: INLINE_OPTION }),
+    );
 
     expect(screen.getByLabelText(/private key/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/key passphrase/i)).toBeInTheDocument();
@@ -129,7 +141,10 @@ describe("ConnectView key selection", () => {
     const connect = screen.getByRole("button", { name: /\[connect\]/i });
     expect(connect).toBeEnabled();
 
-    await user.selectOptions(screen.getByLabelText(/key \(optional/i), screen.getByRole("option", { name: INLINE_OPTION }));
+    await user.selectOptions(
+      screen.getByLabelText(/key \(optional/i),
+      screen.getByRole("option", { name: INLINE_OPTION }),
+    );
     expect(connect).toBeDisabled();
 
     await user.type(screen.getByLabelText(/private key/i), PEM);
@@ -144,7 +159,10 @@ describe("ConnectView key selection", () => {
     renderConnect();
 
     await user.type(screen.getByLabelText(/ssh username/i), "ubuntu");
-    await user.selectOptions(screen.getByLabelText(/key \(optional/i), screen.getByRole("option", { name: INLINE_OPTION }));
+    await user.selectOptions(
+      screen.getByLabelText(/key \(optional/i),
+      screen.getByRole("option", { name: INLINE_OPTION }),
+    );
     await user.type(screen.getByLabelText(/private key/i), "garbage");
     await user.click(screen.getByRole("button", { name: /\[connect\]/i }));
 
@@ -159,7 +177,10 @@ describe("ConnectView key selection", () => {
     renderConnect();
 
     await user.type(screen.getByLabelText(/ssh username/i), "ubuntu");
-    await user.selectOptions(screen.getByLabelText(/key \(optional/i), screen.getByRole("option", { name: INLINE_OPTION }));
+    await user.selectOptions(
+      screen.getByLabelText(/key \(optional/i),
+      screen.getByRole("option", { name: INLINE_OPTION }),
+    );
     await user.type(screen.getByLabelText(/private key/i), PEM);
     await user.type(screen.getByLabelText(/key passphrase/i), "secret123");
     await user.click(screen.getByRole("button", { name: /\[connect\]/i }));
@@ -189,7 +210,10 @@ describe("ConnectView key selection", () => {
     const user = userEvent.setup();
     renderConnect();
 
-    await user.selectOptions(screen.getByLabelText(/key \(optional/i), screen.getByRole("option", { name: INLINE_OPTION }));
+    await user.selectOptions(
+      screen.getByLabelText(/key \(optional/i),
+      screen.getByRole("option", { name: INLINE_OPTION }),
+    );
     await user.type(screen.getByLabelText(/private key/i), PEM);
 
     const keyAfterPaste = lastSSHCall().key;
@@ -203,7 +227,10 @@ describe("ConnectView key selection", () => {
     const user = userEvent.setup();
     renderConnect();
 
-    await user.selectOptions(screen.getByLabelText(/key \(optional/i), screen.getByRole("option", { name: INLINE_OPTION }));
+    await user.selectOptions(
+      screen.getByLabelText(/key \(optional/i),
+      screen.getByRole("option", { name: INLINE_OPTION }),
+    );
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!;
     const file = new File([PEM], "id_ed25519", { type: "text/plain" });
@@ -211,4 +238,27 @@ describe("ConnectView key selection", () => {
 
     await waitFor(() => expect(screen.getByLabelText(/private key/i)).toHaveValue(PEM));
   });
+});
+
+it("forwards session events to the terminal and reports its size", async () => {
+  const user = userEvent.setup();
+  renderConnect();
+  await user.selectOptions(
+    screen.getByLabelText(/key \(optional/i),
+    screen.getByRole("option", { name: INLINE_OPTION }),
+  );
+  const click = vi.spyOn(document.querySelector<HTMLInputElement>('input[type="file"]')!, "click");
+  await user.click(screen.getByText("[load from file]"));
+  expect(click).toHaveBeenCalledOnce();
+  click.mockRestore();
+  await user.type(screen.getByLabelText(/ssh username/i), "ubuntu");
+  await user.type(screen.getByLabelText(/private key/i), PEM);
+  await user.click(screen.getByText("[connect]"));
+  await waitFor(() => expect(sshSpy.resize).toHaveBeenCalledWith(80, 24));
+  expect(sshSpy.escape).toHaveBeenCalled();
+  const data = new Uint8Array([42]);
+  lastSSHCall().onData(data);
+  lastSSHCall().onClose?.();
+  expect(sshSpy.write).toHaveBeenCalledWith(data);
+  expect(sshSpy.write).toHaveBeenCalledWith(expect.stringContaining("Session closed"));
 });

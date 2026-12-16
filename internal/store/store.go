@@ -60,6 +60,10 @@ func New(ctx context.Context, databaseURL string) (*Store, error) {
 	if err := migrateUp(databaseURL); err != nil {
 		return nil, fmt.Errorf("applying migrations: %w", err)
 	}
+	return connectPool(ctx, databaseURL)
+}
+
+func connectPool(ctx context.Context, databaseURL string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("creating pool: %w", err)
@@ -94,6 +98,10 @@ func (s *Store) GetOrCreateUser(ctx context.Context, provider, subject, email st
 		return nil, err
 	}
 
+	return s.createUser(ctx, provider, subject, email)
+}
+
+func (s *Store) createUser(ctx context.Context, provider, subject, email string) (*User, error) {
 	tenantName := email
 	if tenantName == "" {
 		tenantName = provider + ":" + subject
@@ -113,7 +121,7 @@ func (s *Store) GetOrCreateUser(ctx context.Context, provider, subject, email st
 		return nil, fmt.Errorf("creating tenant: %w", err)
 	}
 
-	u = &User{TenantID: tenantID, Provider: provider, Subject: subject, Email: email}
+	u := &User{TenantID: tenantID, Provider: provider, Subject: subject, Email: email}
 	err = tx.QueryRow(ctx,
 		`INSERT INTO users (tenant_id, provider, subject, email)
 		 VALUES ($1, $2, $3, $4)
@@ -223,7 +231,10 @@ func (s *Store) ListMachines(ctx context.Context, tenantID uuid.UUID) ([]*Machin
 		return nil, err
 	}
 	defer rows.Close()
+	return collectMachines(rows)
+}
 
+func collectMachines(rows pgx.Rows) ([]*Machine, error) {
 	var machines []*Machine
 	for rows.Next() {
 		m, err := scanMachine(rows)

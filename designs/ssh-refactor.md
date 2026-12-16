@@ -35,7 +35,7 @@ v.Next pivots the product to browser-based *remote access* built exclusively on 
 
 ## Data Model (Postgres, new `internal/store` package)
 
-pgx v5 + `golang-migrate` with embedded `iofs` migrations, auto-applied at relay startup (required: distroless image + Watchtower auto-deploys).
+pgx v5 + `golang-migrate` with embedded `iofs` migrations, auto-applied at relay startup.
 
 - `tenants(id, name, created_at)`
 - `users(id, tenant_id FK, provider, subject, email, created_at, UNIQUE(provider, subject))`
@@ -51,7 +51,7 @@ New deps: `jackc/pgx/v5`, `golang-migrate/migrate/v4`, `google/uuid`. Removed: `
 ### CLI (`cmd/phosphor`, `internal/cli`)
 - **New**: `internal/cli/enroll.go`, `tunnel.go`, `machinekey.go`.
   - `phosphor enroll [--name] [--api-key phk:...]`: reuse existing `BrowserLogin` (`internal/cli/browser.go`) or API key → generate ed25519 keypair → key at `~/.config/phosphor/machine_key` (0600) → `POST /api/machines {name, hostname, public_key}` → save `machine_id` to `~/.config/phosphor/machine.json`.
-  - `phosphor tunnel` (default subcommand): `ssh.Dial` to the relay's SSH port with `User: machineID`, `ssh.PublicKeys(signer)`, host key pinned via `GET /api/ssh-info` (fetched over TLS — no TOFU hole). Then `client.Listen("tcp", "0.0.0.0:22")` (symbolic; emits `tcpip-forward`), accept loop dials `--sshd-addr` (default `127.0.0.1:22`) per channel, bidirectional `io.Copy`. Keepalive `keepalive@openssh.com` every 30s / 15s deadline; reconnect with exponential backoff + jitter (survives Watchtower redeploys).
+  - `phosphor tunnel` (default subcommand): `ssh.Dial` to the relay's SSH port with `User: machineID`, `ssh.PublicKeys(signer)`, host key pinned via `GET /api/ssh-info` (fetched over TLS — no TOFU hole). Then `client.Listen("tcp", "0.0.0.0:22")` (symbolic; emits `tcpip-forward`), accept loop dials `--sshd-addr` (default `127.0.0.1:22`) per channel, bidirectional `io.Copy`. Keepalive `keepalive@openssh.com` every 30s / 15s deadline; reconnect with exponential backoff + jitter (survives relay restarts).
 - **Kept**: `browser.go`, `login.go`, `config.go` (trimmed), token cache, OIDC/device-code auth.
 - **Deleted**: `ws.go`, `app.go`, `pty*.go`, `resize_*.go`, `pipe.go`, `file_receiver.go`, `notifier.go` (+tests).
 - `internal/daemon/`: keep service install/run scaffolding; delete `Mapping`, `spawn_unix.go`, `spawn_windows.go`. Daemon = the tunnel loop with config `{relay, sshd_addr}`.
@@ -109,7 +109,7 @@ New deps: `jackc/pgx/v5`, `golang-migrate/migrate/v4`, `google/uuid`. Removed: `
 - **Go integration (in-process)**: sshgate on ephemeral port + trivial fake x/crypto/ssh sshd + CLI tunnel goroutine; assert byte round-trips and N concurrent dials; second test drives the real WS bridge with a `coder/websocket` client.
 - **Store**: real Postgres when `TEST_DATABASE_URL` set (CI service), skip otherwise.
 - **Frontend**: vitest for `keys.ts`/`useMachines`/auth reducers (mock `phosphorSSH` global); one Playwright E2E with containerized sshd (`linuxserver/openssh-server`) doing password login.
-- **Manual E2E**: enroll → tunnel → password login → generate key → pubkey login → kill relay mid-session (browser disconnect prompt, CLI reconnects, browser reconnect works) → Watchtower redeploy and repeat.
+- **Manual E2E**: enroll → tunnel → password login → generate key → pubkey login → kill relay mid-session (browser disconnect prompt, CLI reconnects, browser reconnect works) → redeploy the relay and repeat.
 
 ## Risks / Notes
 
@@ -117,5 +117,5 @@ New deps: `jackc/pgx/v5`, `golang-migrate/migrate/v4`, `google/uuid`. Removed: `
 2. **WASM crypto throughput**: no hardware AES; tens of MB/s — fine for terminals, revisit for SFTP.
 3. **Security posture shift**: backend can *attempt* SSH connections to enrolled hosts' sshds (can't decrypt, but a compromised backend could brute-force host auth) — mitigate with per-bridge rate limits; document.
 4. **Single-instance registry** pins deployment to one relay (current reality anyway).
-5. **In-flight browser sessions drop on Watchtower redeploy** (same as today); CLI tunnels auto-reconnect.
+5. **In-flight browser sessions drop on relay restart** (same as today); CLI tunnels auto-reconnect.
 6. **Postgres ops**: new backup surface — nightly `pg_dump` cron on the VM is sufficient.
