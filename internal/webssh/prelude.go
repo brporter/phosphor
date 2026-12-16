@@ -69,7 +69,8 @@ func openAndAuth(ws js.Value, token string) error {
 		sendAuth()
 	}
 
-	for e := range ch {
+	for {
+		e := <-ch
 		switch e.kind {
 		case "open":
 			sendAuth()
@@ -94,5 +95,4 @@ func openAndAuth(ws js.Value, token string) error {
 			return errors.New("websocket closed before auth")
 		}
 	}
-	return errors.New("auth prelude aborted")
 }

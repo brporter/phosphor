@@ -252,3 +252,56 @@ func TestDialOffline(t *testing.T) {
 		t.Fatal("expected error dialing offline machine")
 	}
 }
+
+func TestForwardRegistrationLifecycle(t *testing.T) {
+	env := startGateway(t)
+	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(env.hostKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dial := func() *ssh.Client {
+		c, err := ssh.Dial("tcp", env.gateAddr, &ssh.ClientConfig{User: env.machineID, Auth: []ssh.AuthMethod{ssh.PublicKeys(env.signer)}, HostKeyCallback: ssh.FixedHostKey(key), Timeout: time.Second * 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	request := func(c *ssh.Client, name string, payload []byte, expected bool) {
+		t.Helper()
+		ok, _, err := c.SendRequest(name, true, payload)
+		if err != nil || ok != expected {
+			t.Fatalf("%s accepted=%v err=%v", name, ok, err)
+		}
+	}
+	first := dial()
+	request(first, "keepalive@openssh.com", nil, true)
+	request(first, "unknown", nil, false)
+	request(first, "tcpip-forward", nil, false)
+	if _, err := first.NewSession(); err == nil {
+		t.Fatal("CLI session request accepted")
+	}
+	if env.registry.Online(env.machineID) {
+		t.Fatal("invalid request registered tunnel")
+	}
+	forward := ssh.Marshal(struct {
+		Addr string
+		Port uint32
+	}{"127.0.0.1", 22})
+	request(first, "tcpip-forward", forward, true)
+	if _, err := env.registry.Dial(env.machineID); err == nil || !strings.Contains(err.Error(), "opening channel") {
+		t.Fatal("client without forward listener accepted a channel", err)
+	}
+	second := dial()
+	request(second, "tcpip-forward", forward, true)
+	if err := first.Wait(); err == nil {
+		t.Fatal("original client still connected")
+	}
+	if !env.registry.Online(env.machineID) || env.registry.Count() != 1 {
+		t.Fatal("replacement missing")
+	}
+	request(second, "cancel-tcpip-forward", forward, true)
+	if env.registry.Online(env.machineID) {
+		t.Fatal("cancel left registration")
+	}
+}

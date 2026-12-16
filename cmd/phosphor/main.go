@@ -10,7 +10,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func main() {
+func main() { run(os.Exit) }
+
+func run(exit func(int)) {
 	var relayURL string
 
 	rootCmd := &cobra.Command{
@@ -133,6 +135,7 @@ Typical setup on a machine you want to reach:
 	rootCmd.AddCommand(loginCmd, logoutCmd, enrollCmd, tunnelCmd)
 
 	if err := rootCmd.Execute(); err != nil {
-		os.Exit(1)
+		exit(1)
+		return
 	}
 }

@@ -1,0 +1,91 @@
+name: Pull request
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: verify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  attribution:
+    name: PR attribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const pr = context.payload.pull_request
+            const attribution = /^Responsible: ([^@<>\r\n]+?) \(@([a-z0-9-]+)\)\s*$/im.exec(pr.body || '')
+            if (!attribution || !attribution[1].trim() || pr.user.type !== 'User' ||
+                pr.head.ref === 'main' || pr.head.ref === pr.base.ref) {
+              throw Error('Use a feature branch and name the responsible person as Responsible: Full Name (@login).')
+            }
+            const {data: owner} = await github.rest.users.getByUsername({username: attribution[2]})
+            if (owner.type !== 'User' || (owner.name && owner.name.trim() !== attribution[1].trim())) {
+              throw Error('Use the responsible person’s GitHub profile name and account.')
+            }
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              ...context.repo, pull_number: pr.number, per_page: 100
+            })
+            if (commits.length !== pr.commits) throw Error('Cannot verify every commit. Split this PR.')
+            const disallowed = /codex|claude|copilot|co-authored-by:.*\[bot\]|generated (with|by).*\bai\b/i
+            const text = [pr.title, pr.body, pr.user.login, ...commits.flatMap(c =>
+              [c.commit.message, c.author?.login, c.commit.author?.name, c.commit.author?.email])]
+            if (text.some(value => disallowed.test(value || '')) || commits.some(c => c.author?.type === 'Bot')) {
+              throw Error('Use human attribution throughout the PR and its commits.')
+            }
+  container:
+    uses: ./.github/workflows/image.yml
+    with:
+      publish: false
+  tests:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: bash scripts/test-go.sh
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make wasm
+      - working-directory: web
+        run: |
+          npm ci
+          npm run coverage
+          npm run build
+
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [attribution, container, tests, web]
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"

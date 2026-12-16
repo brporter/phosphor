@@ -85,14 +85,16 @@ func BrowserLogin(ctx context.Context, relayURL string) (string, error) {
 }
 
 func openBrowser(url string) {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
+	browserCommand(runtime.GOOS, url).Start()
+}
+
+func browserCommand(platform, url string) *exec.Cmd {
+	switch platform {
 	case "darwin":
-		cmd = exec.Command("open", url)
+		return exec.Command("open", url)
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	default:
-		cmd = exec.Command("xdg-open", url)
+		return exec.Command("xdg-open", url)
 	}
-	cmd.Start()
 }

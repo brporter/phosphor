@@ -60,11 +60,15 @@ func SaveTokenCache(cache *TokenCache) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(cache, "", "  ")
+	return saveJSON(filepath.Join(dir, "tokens.json"), cache)
+}
+
+func saveJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "tokens.json"), data, 0600)
+	return os.WriteFile(path, data, 0600)
 }
 
 // ClearTokenCache removes the cached tokens.

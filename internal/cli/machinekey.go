@@ -71,11 +71,7 @@ func SaveMachineConfig(cfg *MachineConfig) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, machineConfigFile), data, 0600)
+	return saveJSON(filepath.Join(dir, machineConfigFile), cfg)
 }
 
 // LoadMachineConfig reads the machine's enrollment record.

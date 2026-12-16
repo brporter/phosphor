@@ -22,7 +22,7 @@ function renderLayout(authOverrides = {}) {
       <MemoryRouter>
         <Layout />
       </MemoryRouter>
-    </AuthContext.Provider>
+    </AuthContext.Provider>,
   );
 }
 
@@ -54,4 +54,11 @@ describe("Layout", () => {
 
     expect(screen.getByText(/phosphor v0\.1\.0/)).toBeInTheDocument();
   });
+});
+
+it("invokes the supplied logout action", () => {
+  const logout = vi.fn();
+  renderLayout({ user: testUser, logout });
+  screen.getByText("[logout]").click();
+  expect(logout).toHaveBeenCalledOnce();
 });

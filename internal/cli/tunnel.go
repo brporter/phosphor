@@ -99,44 +99,17 @@ func runTunnelOnce(ctx context.Context, opts TunnelOptions, hostKey ssh.PublicKe
 	connCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// Keepalives detect dead gateways; a missed reply tears the tunnel down
-	// so the backoff loop can rebuild it.
-	go func() {
-		ticker := time.NewTicker(keepaliveInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-connCtx.Done():
-				return
-			case <-ticker.C:
-				done := make(chan error, 1)
-				go func() {
-					_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
-					done <- err
-				}()
-				select {
-				case err := <-done:
-					if err != nil {
-						opts.Logger.Debug("keepalive failed", "err", err)
-						client.Close()
-						return
-					}
-				case <-time.After(keepaliveTimeout):
-					opts.Logger.Debug("keepalive timed out")
-					client.Close()
-					return
-				case <-connCtx.Done():
-					return
-				}
-			}
-		}
-	}()
+	go keepalive(connCtx, client, opts.Logger)
 
 	go func() {
 		<-connCtx.Done()
 		client.Close()
 	}()
 
+	return forwardConnections(connCtx, listener, sshdAddr, opts.Logger)
+}
+
+func forwardConnections(connCtx context.Context, listener net.Listener, sshdAddr string, logger *slog.Logger) error {
 	var wg sync.WaitGroup
 	for {
 		ch, err := listener.Accept()
@@ -150,7 +123,7 @@ func runTunnelOnce(ctx context.Context, opts TunnelOptions, hostKey ssh.PublicKe
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			bridgeToSSHD(connCtx, ch, sshdAddr, opts.Logger)
+			bridgeToSSHD(connCtx, ch, sshdAddr, logger)
 		}()
 	}
 }
@@ -185,4 +158,42 @@ func bridgeToSSHD(ctx context.Context, ch net.Conn, sshdAddr string, logger *slo
 	case <-ctx.Done():
 	}
 	logger.Debug("session closed")
+}
+
+type keepaliveClient interface {
+	SendRequest(string, bool, []byte) (bool, []byte, error)
+	Close() error
+}
+
+// Keepalives detect dead gateways; a missed reply tears the tunnel down
+// so the backoff loop can rebuild it.
+func keepalive(connCtx context.Context, client keepaliveClient, logger *slog.Logger) {
+	ticker := time.NewTicker(keepaliveInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-connCtx.Done():
+			return
+		case <-ticker.C:
+			done := make(chan error, 1)
+			go func() {
+				_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					logger.Debug("keepalive failed", "err", err)
+					client.Close()
+					return
+				}
+			case <-time.After(keepaliveTimeout):
+				logger.Debug("keepalive timed out")
+				client.Close()
+				return
+			case <-connCtx.Done():
+				return
+			}
+		}
+	}
 }

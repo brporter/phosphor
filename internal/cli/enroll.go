@@ -60,8 +60,12 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*MachineConfig, error) {
 		}
 	}
 
-	name := opts.Name
 	hostname, _ := os.Hostname()
+	return registerMachine(ctx, baseURL, token, hostname, opts)
+}
+
+func registerMachine(ctx context.Context, baseURL, token, hostname string, opts EnrollOptions) (*MachineConfig, error) {
+	name := opts.Name
 	if name == "" {
 		name = hostname
 	}
@@ -102,7 +106,11 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*MachineConfig, error) {
 	}
 
 	// Pin the SSH gateway endpoint + host key.
-	req, err = http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/ssh-info", nil)
+	return pinGateway(ctx, client, baseURL, created.ID, opts)
+}
+
+func pinGateway(ctx context.Context, client *http.Client, baseURL, machineID string, opts EnrollOptions) (*MachineConfig, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/ssh-info", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +128,7 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*MachineConfig, error) {
 	}
 
 	cfg := &MachineConfig{
-		MachineID: created.ID,
+		MachineID: machineID,
 		RelayURL:  opts.RelayURL,
 		SSHAddr:   info.Addr,
 		HostKey:   info.HostKey,

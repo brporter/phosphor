@@ -6,10 +6,7 @@ The relay runs as a Docker Compose stack on a single Linux VM:
 - **relay** — the phosphor relay image, pulled from GHCR (`ghcr.io/brporter/phosphor-relay:latest`). The image is **public** (built entirely from this public repo; secrets are injected at runtime), so no registry credentials are needed. CI pushes a new `:latest` (plus a `:<sha>` tag for rollbacks) on every push to `main`. Listens on `:8080` (HTTP, behind Caddy) and `:2222` (SSH gateway, exposed directly). Persists its SSH host key on the `phosphor-etc` volume so the fingerprint is stable across redeploys.
 - **postgres** — durable state (tenants, users, machines, API keys) on the `pg-data` volume.
 
-CI publishes image candidates to GHCR. Copy the digest from the successful
-workflow summary into `phosphor.relay` in [shared/images.json](https://github.com/brporter/shared/blob/main/images.json).
-Merge a separate PR there to deploy. Publishing a tag leaves production unchanged.
-[Shared](https://github.com/brporter/shared) owns production Compose files, routes and rollback.
+After a verified PR merges into main, CI publishes `ghcr.io/brporter/phosphor-relay` with the merge SHA and `latest` tags. Use the digest in the workflow summary for a reproducible release.
 
 Relay restarts interrupt browser sessions. Verify tunnel reconnects and the SSH host fingerprint.
 
@@ -23,7 +20,7 @@ Relay restarts interrupt browser sessions. Verify tunnel reconnects and the SSH 
    <https://docs.docker.com/engine/install/> for your distro (use the official
    Docker apt repo, not the distro package).
 
-3. Render the Phosphor stack from shared into `/opt/phosphor`.
+3. Supply a PostgreSQL database, a persistent host key volume and the relay environment.
 
 4. **Fill in secrets**: `cd /opt/phosphor`, copy `.env-template` to `.env`,
    and populate `POSTGRES_PASSWORD`, the OIDC credentials, and `API_KEY_SECRET`.
@@ -59,14 +56,12 @@ The machine must run an SSH daemon (OpenSSH; on Windows, enable OpenSSH Server).
 
 ## Operations
 
-Manual candidate builds publish the relay's SHA tag. A manual run from
-`main` can publish `latest` and the CLI release using `publish_latest`.
+The publication workflow also builds CLI release binaries.
 
 | Task | Command (from `/opt/phosphor`) |
 |---|---|
 | Status | `sudo docker compose ps` |
 | Relay logs | `sudo docker compose logs -f relay` |
-| Deploy log | `sudo journalctl -u shell-release.service` |
 | Back up the database | `sudo docker compose exec postgres pg_dump -U phosphor phosphor > backup.sql` |
 | Restart everything | `sudo docker compose restart` |
 
