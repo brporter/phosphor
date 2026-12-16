@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/brporter/phosphor/internal/auth"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/brporter/phosphor/internal/auth"
 	"github.com/brporter/phosphor/internal/store"
 	"github.com/coder/websocket"
 	"github.com/google/uuid"

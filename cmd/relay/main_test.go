@@ -8,7 +8,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
-	"github.com/brporter/phosphor/internal/sshgate"
 	"io"
 	"log/slog"
 	"net"
@@ -18,6 +17,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/brporter/phosphor/internal/sshgate"
 )
 
 func TestGatewayAddress(t *testing.T) {
@@ -100,7 +101,11 @@ func TestStartupErrors(t *testing.T) {
 	t.Setenv("DEV_MODE", "1")
 	t.Setenv("SSH_DEBUG_LISTEN", "missing-port")
 	// Malformed listener addresses trigger graceful shutdown without opening a public port.
-	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "http://127.0.0.1:1/v1/metrics")
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	defer receiver.Close()
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", receiver.URL+"/v1/metrics")
 	start := func() {
 		done := make(chan struct{})
 		go func() { main(); close(done) }()

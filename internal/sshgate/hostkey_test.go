@@ -3,13 +3,14 @@ package sshgate
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"golang.org/x/crypto/ssh"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func TestStableHostKey(t *testing.T) {
@@ -25,7 +26,7 @@ func TestStableHostKey(t *testing.T) {
 	}
 	registry := NewRegistry()
 	gate := NewServer(registry, nil, key, slog.New(slog.DiscardHandler))
-	if registry.Count() != 0 || gate.HostPublicKey().Type() != "ssh-ed25519" {
+	if gate.Addr() != nil || registry.Count() != 0 || gate.HostPublicKey().Type() != "ssh-ed25519" {
 		t.Fatal("unexpected gateway state")
 	}
 	if err := gate.ListenAndServe(t.Context(), "missing-port"); err == nil {

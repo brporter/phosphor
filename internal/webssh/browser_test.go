@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"github.com/brporter/phosphor/internal/sshkeys"
 	"io"
 	"strings"
 	"syscall/js"
 	"testing"
 	"time"
 
+	"github.com/brporter/phosphor/internal/sshkeys"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -148,9 +148,15 @@ func TestBrowserAPI(t *testing.T) {
 	}
 	prev := js.Global().Get("WebSocket")
 	defer js.Global().Set("WebSocket", prev)
-	js.Global().Set("WebSocket", function("return class {constructor(){this.readyState=1} addEventListener(n,f){this[n]=f} removeEventListener(){} send(){this.message({data:'{}'})} close(){} }").Invoke())
+	ws := socket()
+	ws.Set("readyState", 1)
+	ws.Set("send", function("this.onmessage({data:'{}'})"))
+	js.Global().Set("WebSocket", function("socket", "return function WebSocket(){return socket}").Invoke(ws))
 	if _, err := await(api.Call("connect", map[string]any{"rows": 20, "username": "test"})); err == nil || !strings.Contains(err.Error(), "rejected") {
 		t.Fatal(err)
+	}
+	if !ws.Get("closed").Truthy() {
+		t.Fatal("failed connection kept its socket open")
 	}
 }
 
