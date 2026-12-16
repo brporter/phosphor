@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,18 +96,33 @@ func TestStartupErrors(t *testing.T) {
 	t.Setenv("APPLE_PRIVATE_KEY", string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: data})))
 	t.Setenv("SSH_HOST_KEY_FILE", filepath.Join(dir, "host"))
 	t.Setenv("ADDR", "missing-port")
-	t.Setenv("SSH_ADDR", "missing-port")
+	t.Setenv("SSH_ADDR", "127.0.0.1:0")
 	t.Setenv("DEV_MODE", "1")
 	t.Setenv("SSH_DEBUG_LISTEN", "missing-port")
 	// Malformed listener addresses trigger graceful shutdown without opening a public port.
 	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "http://127.0.0.1:1/v1/metrics")
-	done := make(chan struct{})
-	go func() { main(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("shutdown timed out")
+	start := func() {
+		done := make(chan struct{})
+		go func() { main(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("shutdown timed out")
+		}
 	}
+	start()
+	// Fail the other listener and give the plaintext metrics endpoint a
+	// TLS configuration, which the exporter must reject before connecting.
+	t.Setenv("ADDR", "127.0.0.1:0")
+	t.Setenv("SSH_ADDR", "missing-port")
+	tls := httptest.NewTLSServer(http.NotFoundHandler())
+	defer tls.Close()
+	cert := filepath.Join(dir, "cert.pem")
+	if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tls.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", cert)
+	start()
 }
 
 func TestDebugConnections(t *testing.T) {

@@ -12,6 +12,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/go-jose/go-jose/v4"
 )
 
 func TestAppleKeyValidation(t *testing.T) {
@@ -66,4 +69,18 @@ func TestPollingFailuresAndRetryIntervals(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestMissingDiscoveryData(t *testing.T) {
+	v := NewVerifier(nil)
+	v.providers["test"] = &providerEntry{provider: &oidc.Provider{}}
+	if _, ok := v.GetAuthEndpoint("test"); ok {
+		t.Fatal("accepted missing authorization endpoint")
+	}
+	if _, ok := v.GetTokenEndpoint("test"); ok {
+		t.Fatal("accepted missing token endpoint")
+	}
+	if _, err := signAppleSecret("team", "client", "kid", jose.SigningKey{}); err == nil || !strings.Contains(err.Error(), "create signer") {
+		t.Fatal(err)
+	}
 }

@@ -5,11 +5,14 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type mockHTTP func(*http.Request) (*http.Response, error)
@@ -158,5 +161,65 @@ func TestConfigurationErrors(t *testing.T) {
 	}
 	if _, err := pinGateway(t.Context(), http.DefaultClient, ":bad", "", EnrollOptions{}); err == nil {
 		t.Fatal("accepted invalid gateway URL")
+	}
+}
+
+func TestRetryUntilCancellation(t *testing.T) {
+	testHome(t)
+	signer, err := GenerateMachineKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := TunnelOptions{Machine: &MachineConfig{SSHAddr: "missing-port", HostKey: string(ssh.MarshalAuthorizedKey(signer.PublicKey()))}, Signer: signer, Logger: slog.New(slog.DiscardHandler)}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer cancel()
+		if err := RunTunnel(ctx, opts); err != nil || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			t.Fatal(err, ctx.Err())
+		}
+	})
+}
+
+func TestForwardRejected(t *testing.T) {
+	testHome(t)
+	key, err := GenerateMachineKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	server := &ssh.ServerConfig{NoClientAuth: true}
+	server.AddHostKey(key)
+	done := make(chan error, 1)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			done <- err
+			return
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		conn, _, reqs, err := ssh.NewServerConn(c, server)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer conn.Close()
+		req := <-reqs
+		if req == nil || req.Type != "tcpip-forward" {
+			done <- errors.New("missing forward request")
+			return
+		}
+		done <- req.Reply(false, nil)
+	}()
+	opts := TunnelOptions{Machine: &MachineConfig{SSHAddr: l.Addr().String(), MachineID: "local"}, Signer: key, Logger: slog.New(slog.DiscardHandler)}
+	if err := runTunnelOnce(t.Context(), opts, key.PublicKey(), ""); err == nil || !strings.Contains(err.Error(), "requesting reverse forward") {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

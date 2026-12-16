@@ -1,7 +1,10 @@
 package sshgate
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"golang.org/x/crypto/ssh"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -45,5 +48,19 @@ func TestChannelAddresses(t *testing.T) {
 	}
 	if c.SetDeadline(time.Time{}) != nil || c.SetReadDeadline(time.Time{}) != nil || c.SetWriteDeadline(time.Time{}) != nil {
 		t.Fatal("unexpected deadline error")
+	}
+}
+
+// An empty source fails Ed25519 generation. Exactly one seed lets key
+// generation succeed but leaves no bytes for the OpenSSH check value.
+func TestKeyEntropyFailures(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing")
+	source := rand.Reader
+	defer func() { rand.Reader = source }()
+	for _, n := range []int64{0, ed25519.SeedSize} {
+		rand.Reader = io.LimitReader(source, n)
+		if _, err := LoadOrCreateHostKey(path); err == nil {
+			t.Fatalf("key succeeded with only %d random bytes", n)
+		}
 	}
 }

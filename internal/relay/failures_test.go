@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -359,5 +360,98 @@ func TestProviderSpecificParameters(t *testing.T) {
 	unavailable := requestStatus(t, h, 200, "GET", "/api/auth/callback?code=example&state="+sess.ID, "")
 	if !strings.Contains(unavailable.Body.String(), "token exchange failed") {
 		t.Fatal(unavailable.Body.String())
+	}
+}
+
+// Let the HTTP upgrade finish, then fail the first WebSocket write.
+type failedUpgradeWriter struct {
+	http.ResponseWriter
+	failed chan struct{}
+}
+
+func (w failedUpgradeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	c, b, err := w.ResponseWriter.(http.Hijacker).Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	b.Writer.Reset(failedWriter{w.failed})
+	return c, b, nil
+}
+
+type failedWriter struct{ failed chan struct{} }
+
+func (w failedWriter) Write([]byte) (int, error) {
+	select {
+	case w.failed <- struct{}{}:
+	default:
+	}
+	return 0, io.ErrClosedPipe
+}
+
+func TestFailedBridgeAcknowledgement(t *testing.T) {
+	s, h := newMachinesTestServer(t)
+	machine := createMachine(t, h, "example:alice", "box", testAuthorizedKey(t))
+	s.tunnels = &stubTunnels{online: map[string]bool{machine.ID: true}}
+	failed := make(chan struct{}, 1)
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		h.ServeHTTP(failedUpgradeWriter{w, failed}, r)
+	}))
+	defer srv.Close()
+	conn := dialBridge(t, srv, machine.ID)
+	defer conn.CloseNow()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"token":"example:alice"}`)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("handler blocked on failed acknowledgement")
+	}
+	select {
+	case <-failed:
+	default:
+		t.Fatal("failed write was not attempted")
+	}
+}
+
+type brokenPipe struct {
+	net.Conn
+	failedWriter
+}
+
+func (p brokenPipe) Write(b []byte) (int, error) { return p.failedWriter.Write(b) }
+
+func TestFailedBridgeWriteStopsBothDirections(t *testing.T) {
+	a, b := net.Pipe()
+	c, d := net.Pipe()
+	defer b.Close()
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second*3)
+	defer cancel()
+	failed := make(chan struct{}, 1)
+	done := make(chan struct{})
+	go func() {
+		pipe(ctx, a, brokenPipe{c, failedWriter{failed}}, cancel)
+		close(done)
+	}()
+	if _, err := b.Write([]byte("payload")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler blocked on write failure")
+	}
+	if !errors.Is(ctx.Err(), context.Canceled) {
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case <-failed:
+	default:
+		t.Fatal("failed write was not attempted")
 	}
 }

@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"log/slog"
@@ -228,5 +230,19 @@ func TestClosedListener(t *testing.T) {
 	l.Close()
 	if err := forwardConnections(t.Context(), l, "", slog.Default()); err == nil {
 		t.Fatal("closed listener accepted")
+	}
+}
+
+// An empty source fails Ed25519 generation. Exactly one seed lets key
+// generation succeed but leaves no bytes for the OpenSSH check value.
+func TestKeyEntropyFailures(t *testing.T) {
+	testHome(t)
+	source := rand.Reader
+	defer func() { rand.Reader = source }()
+	for _, n := range []int64{0, ed25519.SeedSize} {
+		rand.Reader = io.LimitReader(source, n)
+		if _, err := GenerateMachineKey(); err == nil {
+			t.Fatalf("key succeeded with only %d random bytes", n)
+		}
 	}
 }

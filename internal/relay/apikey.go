@@ -36,13 +36,17 @@ func GenerateAPIKey(secret []byte, provider, sub string) (string, string, error)
 		return "", "", errors.New("provider and sub must not be empty")
 	}
 
-	keyID, err := gonanoid.New(12)
+	return signAPIKey(provider, sub, jose.SigningKey{Algorithm: jose.HS256, Key: secret}, gonanoid.New)
+}
+
+func signAPIKey(provider, sub string, key jose.SigningKey, newID func(...int) (string, error)) (string, string, error) {
+	keyID, err := newID(12)
 	if err != nil {
 		return "", "", fmt.Errorf("generating key ID: %w", err)
 	}
 
 	sig, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.HS256, Key: secret},
+		key,
 		(&jose.SignerOptions{}).WithType("JWT"),
 	)
 	if err != nil {

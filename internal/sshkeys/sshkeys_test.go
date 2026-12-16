@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"strings"
 	"testing"
 
@@ -169,4 +170,28 @@ func TestGenerateKeypair(t *testing.T) {
 			t.Error("expected error deriving from encrypted PEM without passphrase")
 		}
 	})
+}
+
+// An empty source fails Ed25519 generation. Exactly one seed lets key
+// generation succeed but leaves no bytes for the OpenSSH check value.
+func TestKeyEntropyFailures(t *testing.T) {
+
+	source := rand.Reader
+	defer func() { rand.Reader = source }()
+	for _, n := range []int64{0, ed25519.SeedSize} {
+		rand.Reader = io.LimitReader(source, n)
+		if _, err := GenerateKeypair(""); err == nil {
+			t.Fatalf("key succeeded with only %d random bytes", n)
+		}
+	}
+}
+
+func TestInvalidPublicKeyLength(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := encodeKeypair(ed25519.PublicKey{1}, priv, ""); err == nil {
+		t.Fatal("accepted truncated public key")
+	}
 }

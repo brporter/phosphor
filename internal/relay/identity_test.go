@@ -104,3 +104,21 @@ func TestCLIStartAndEmptySecret(t *testing.T) {
 	s.apiKeySecret = nil
 	requestStatus(t, h, 500, "POST", "/api/auth/api-key", "")
 }
+
+func TestAPISigningFailures(t *testing.T) {
+	id := func(...int) (string, error) { return "sample", nil }
+	failed := func(...int) (string, error) { return "", errOffline }
+	if _, _, err := signAPIKey("test", "user", jose.SigningKey{}, failed); err == nil || !strings.Contains(err.Error(), "key ID") {
+		t.Fatal(err)
+	}
+	if _, _, err := signAPIKey("test", "user", jose.SigningKey{}, id); err == nil || !strings.Contains(err.Error(), "creating signer") {
+		t.Fatal(err)
+	}
+	wrongKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := signAPIKey("test", "user", jose.SigningKey{Algorithm: jose.ES256, Key: wrongKey}, id); err == nil || !strings.Contains(err.Error(), "signing token") {
+		t.Fatal(err)
+	}
+}

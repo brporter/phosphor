@@ -3,7 +3,12 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
+	"testing/fstest"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/google/uuid"
 )
@@ -139,5 +144,59 @@ func TestUserCreationRollback(t *testing.T) {
 	}
 	if _, err := connectPool(ctx, "postgres://%"); err == nil {
 		t.Fatal("invalid database accepted")
+	}
+}
+
+type failedMigration struct{ reason error }
+
+func (m failedMigration) Up() error { return m.reason }
+
+func TestMigrationErrors(t *testing.T) {
+	if err := migrateFS(fstest.MapFS{}, "pgx", ""); err == nil || !strings.Contains(err.Error(), "loading embedded migrations") {
+		t.Fatal(err)
+	}
+	if err := migrateFS(migrationsFS, "no-such-driver", ""); err == nil || !strings.Contains(err.Error(), "opening database") {
+		t.Fatal(err)
+	}
+	cause := errors.New("migration failed")
+	if err := applyMigrations(nil, cause); !errors.Is(err, cause) {
+		t.Fatal(err)
+	}
+	if err := applyMigrations(failedMigration{cause}, nil); !errors.Is(err, cause) {
+		t.Fatal(err)
+	}
+}
+
+func TestDeferredConstraintRollback(t *testing.T) {
+	testStore(t)
+	// Keep all operations on one dedicated connection. The temporary table
+	// shadows users just for this connection, and rejects the new subject only
+	// at COMMIT. The associated tenant must be rolled back as well.
+	cfg, err := pgxpool.ParseConfig(os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = 1
+	ctx := t.Context()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	_, err = pool.Exec(ctx, `CREATE TEMP TABLE allowed_subjects (subject TEXT PRIMARY KEY);
+ CREATE TEMP TABLE users (
+ LIKE users INCLUDING ALL,
+ FOREIGN KEY (subject) REFERENCES allowed_subjects(subject) DEFERRABLE INITIALLY DEFERRED
+ )`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{pool: pool}
+	if _, err := s.GetOrCreateUser(ctx, "example", "alice", ""); err == nil || !strings.Contains(err.Error(), "committing:") {
+		t.Fatal(err)
+	}
+	var count int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM tenants").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
 	}
 }
