@@ -1,47 +1,22 @@
-# VM deployment (shell.betaporter.dev)
+# Relay deployment
 
 The relay runs as a Docker Compose stack on a single Linux VM:
 
 - **caddy** — terminates TLS for `phosphor.betaporter.dev` (automatic Let's Encrypt) and reverse-proxies HTTP + the `/ws/*` WebSocket routes to the relay. Caddy fronts HTTP/WS **only**; the raw SSH gateway port is exposed directly (see below).
-- **relay** — the phosphor relay image, pulled from GHCR (`ghcr.io/brporter/phosphor-relay:latest`). The image is **public** (built entirely from this public repo; secrets are injected at runtime), so no registry credentials are needed. CI pushes a new `:latest` (plus a `:<sha>` tag for rollbacks) on every push to `main`. Listens on `:8080` (HTTP, behind Caddy) and `:2222` (SSH gateway, exposed directly). Persists its SSH host key on the `phosphor-etc` volume so the fingerprint is stable across redeploys.
+- **relay** — use the public GHCR image pinned by digest. Supply secrets at runtime. Listens on `:8080` (HTTP, behind Caddy) and `:2222` (SSH gateway, exposed directly). Persists its SSH host key on the `phosphor-etc` volume so the fingerprint is stable across redeploys.
 - **postgres** — durable state (tenants, users, machines, API keys) on the `pg-data` volume.
 
 After a verified PR merges into main, CI publishes `ghcr.io/brporter/phosphor-relay` with the merge SHA and `latest` tags. Use the digest in the workflow summary for a reproducible release.
 
 Relay restarts interrupt browser sessions. Verify tunnel reconnects and the SSH host fingerprint.
 
-## One-time setup
+## Runtime requirements
 
-1. **Make the GHCR package public** (once, after CI's first push creates it):
-   GitHub → your profile → Packages → `phosphor-relay` → Package settings →
-   Danger Zone → Change visibility → Public.
-
-2. **Install Docker Engine + the compose plugin** — follow
-   <https://docs.docker.com/engine/install/> for your distro (use the official
-   Docker apt repo, not the distro package).
-
-3. Supply a PostgreSQL database, a persistent host key volume and the relay environment.
-
-4. **Fill in secrets**: `cd /opt/phosphor`, copy `.env-template` to `.env`,
-   and populate `POSTGRES_PASSWORD`, the OIDC credentials, and `API_KEY_SECRET`.
-   `chmod 600 .env`.
-
-5. **Open ports** in the VM's Azure NSG (and any host firewall):
-   - **80, 443** — Caddy (HTTP/HTTPS + WebSocket).
-   - **2222** — the SSH gateway that `phosphor tunnel` clients dial.
-
-6. **Start the stack**:
-
-   ```sh
-   cd /opt/phosphor
-   sudo docker compose up -d
-   ```
-
-7. **Point DNS at the VM**: in the `betaporter.dev` zone, set the `phosphor`
-   CNAME record to `shell.betaporter.dev`. Caddy obtains the TLS certificate
-   automatically once DNS resolves here. Confirm `SSH_PUBLIC_ADDR` in
-   `docker-compose.yml` matches the hostname CLIs should dial (default
-   `phosphor.betaporter.dev:2222`).
+Provide a reverse proxy, a private PostgreSQL database and a persistent
+host key volume. Configure the relay using [the template](.env-template)
+and protect the environment file with mode 600. Set `SSH_PUBLIC_ADDR` to
+the hostname and port clients should dial. Route HTTP and WebSocket
+requests through the proxy and expose the SSH gateway directly.
 
 ## Enrolling a machine
 
